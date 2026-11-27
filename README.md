@@ -2,7 +2,7 @@
 
 [فارسی](README-Fa.md)
 
-An interactive Linux/systemd tunnel manager written in Go, inspired by [masoudgb/Gost-ip6](https://github.com/masoudgb/Gost-ip6). The official [go-gost/gost](https://github.com/go-gost/gost) release is downloaded at installation or upgrade time; no GOST binary is bundled.
+An interactive Linux/systemd tunnel manager written in Go. The official [go-gost/gost](https://github.com/go-gost/gost) release is downloaded when installing or upgrading GOST; no GOST binary is bundled.
 
 ## Installation
 
@@ -10,9 +10,15 @@ As root on Linux with systemd (Ubuntu/Debian recommended; curl, sha256sum and CA
 
     bash <(curl -fsSL https://raw.githubusercontent.com/AD2L7ER/Gost-ip6/main/install.sh)
 
-Review the scripts before running as root. Reopen the menu:
+The first run installs the manager. Later runs of the same command open the installed menu directly when its version matches the installer. Reopen the menu locally:
 
     gost-ip6
+
+Use option 4 to update the manager, or force an update from the command line:
+
+    bash <(curl -fsSL https://raw.githubusercontent.com/AD2L7ER/Gost-ip6/main/install.sh) --update
+
+Check the manager version with `gost-ip6 --version`. Option 3 shows the installed GOST version and tunnel status.
 
 Choose 1 or 2 to create a tunnel (installs GOST if missing), or 6 to install/update GOST without creating a tunnel. The installer uses GitHub's latest-release API, rejects drafts, prereleases and incompatible major versions, selects an exact Linux architecture archive, verifies SHA-256 and checks the executable version. The release version is not hardcoded.
 
@@ -49,7 +55,7 @@ Option 6, sub-option 2 explicitly upgrades an existing regular GOST v3 executabl
 
 ## Development
 
-The Go manager uses only the standard library. The Bash bootstrap downloads a precompiled manager for the server architecture from this repository's latest Release and verifies its SHA-256 checksum. It does not install packages or a Go compiler. To build locally instead, install Go 1.18+ and pass --build-from-source to the installer. Manager releases are built by GitHub Actions; bump VERSION when publishing a new manager release. Manager releases and upstream GOST versions are independent.
+The Go manager uses only the standard library. The Bash bootstrap downloads a precompiled manager for the server architecture from the versioned Release named in the installer, verifies its SHA-256 checksum and checks the manager version before installation. It does not install packages or a Go compiler. To build locally instead, install Go 1.18+ and pass --build-from-source to the installer. Manager releases are built by GitHub Actions; update VERSION, managerVersion in main.go and manager_version in install.sh together when publishing a new release. Manager releases and upstream GOST versions are independent.
 
     bash -n install.sh && bash -n Gost.sh
     go vet ./...
@@ -60,4 +66,4 @@ Optional upstream release verification:
 
     GOST_INTEGRATION=1 go test -v -run '^TestOfficialRelease$'
 
-Credits: original workflow by Masoud Gb, with thanks to Hamid Router as credited by the original project. GOST is developed by its upstream maintainers.
+GOST is developed by the maintainers of [go-gost/gost](https://github.com/go-gost/gost).
