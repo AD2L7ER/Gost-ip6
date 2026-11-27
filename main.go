@@ -54,8 +54,43 @@ var (
 	}}
 )
 
+const (
+	cyan = "\x1b[36m"
+	magenta = "\x1b[35m"
+	green = "\x1b[32m"
+	yellow = "\x1b[33m"
+	red = "\x1b[31m"
+	white = "\x1b[97m"
+	reset = "\x1b[0m"
+)
+
+func colored(color, s string) string {
+	stat, err := os.Stdout.Stat()
+	_, noColor := os.LookupEnv("NO_COLOR")
+	if err != nil || stat.Mode()&os.ModeCharDevice == 0 || os.Getenv("TERM") == "dumb" || noColor {
+		return s
+	}
+	return color + s + reset
+}
+
+func info(s string) { fmt.Println(colored(green, s)) }
+func warn(s string) { fmt.Println(colored(yellow, s)) }
+func failure(err error) { fmt.Fprintln(os.Stderr, colored(red, "Error: "+err.Error())) }
+
+func options(title string, items ...string) {
+	fmt.Println(colored(green, title))
+	for i, item := range items {
+		fmt.Printf("%s %s\n", colored(cyan, fmt.Sprintf("%d.", i+1)), item)
+	}
+}
+
+func choose(title string, items ...string) (string, error) {
+	options(title, items...)
+	return ask("Your choice: ")
+}
+
 func ask(prompt string) (string, error) {
-	fmt.Print(prompt)
+	fmt.Print(colored(white, prompt))
 	s, err := input.ReadString('\n')
 	if err != nil && len(s) == 0 { return "", errEOF }
 	return strings.TrimSpace(s), nil
@@ -188,11 +223,13 @@ func prepareRelease(dir,arch string)(string,string,error){
 	b,err:=os.ReadFile(filepath.Join(dir,"release.json"));if err!=nil{return "","",err}
 	var r release;if err=json.Unmarshal(b,&r);err!=nil{return "","",err}
 	a,c,err:=releaseAssets(r,arch);if err!=nil{return "","",err}
+	info("Downloading GOST "+r.Tag+" for "+arch+"...")
 	for _,x:=range []asset{a,c}{
 		p:=filepath.Join(dir,x.Name)
 		if err=fetch(x.URL,p,256<<20);err!=nil{return "","",err}
 		if err=verifyAsset(x,p);err!=nil{return "","",err}
 	}
+	info("Verifying SHA-256 checksum...")
 	b,err=os.ReadFile(filepath.Join(dir,c.Name));if err!=nil{return "","",err}
 	want,err:=checksum(string(b),a.Name);if err!=nil{return "","",err}
 	got,err:=digest(filepath.Join(dir,a.Name));if err!=nil{return "","",err}
@@ -229,7 +266,7 @@ func installLatest(target string,units []string)error{
 	if exists(target)&&!regular(target){return errors.New("refusing to replace non-regular executable")}
 	arch,err:=architecture();if err!=nil{return err}
 	dir,err:=os.MkdirTemp(base,"release-");if err!=nil{return err};defer os.RemoveAll(dir)
-	fmt.Println("Checking official stable GOST release...")
+	info("Checking official stable GOST release...")
 	tag,candidate,err:=prepareRelease(dir,arch);if err!=nil{return err}
 	if matchesVersion(version(target),tag){fmt.Println(tag,"already installed");return nil}
 	hadOld:=regular(target)
@@ -244,7 +281,7 @@ func installLatest(target string,units []string)error{
 		}else if e:=remove(target);e!=nil{return fmt.Errorf("update failed: %v; cleanup failed: %w",err,e)}
 		return fmt.Errorf("update failed; restored previous state: %w",err)
 	}
-	fmt.Printf("GOST %s installed at %s; SHA-256 verified.\n",tag,target)
+	info(fmt.Sprintf("GOST %s installed at %s; SHA-256 verified.",tag,target))
 	return nil
 }
 func parsePorts(text,mode string)([]int,error){
@@ -314,17 +351,17 @@ func cleanupUnits(names []string){
 }
 func addTunnel(family int)error{
 	if family==0{s,e:=ask("Destination IP family (4/6): ");if e!=nil{return e};if s=="4"{family=4}else if s=="6"{family=6}else{return errors.New("invalid family")}}
-	s,e:=ask(fmt.Sprintf("Destination IPv%d: ",family));if e!=nil{return e};dest,e:=parseIP(s,family);if e!=nil{return e}
-	s,e=ask("1. Manual ports  2. Port range: ");if e!=nil{return e};mode:=map[string]string{"1":"manual","2":"range"}[s];if mode==""{return errors.New("invalid port mode")}
-	s,e=ask("Ports (comma-separated; range=start,end): ");if e!=nil{return e};ports,e:=parsePorts(s,mode);if e!=nil{return e}
-	s,e=ask("1. TCP  2. UDP  3. gRPC: ");if e!=nil{return e};proto:=map[string]string{"1":"tcp","2":"udp","3":"grpc"}[s];if proto==""{return errors.New("invalid protocol")}
-	fmt.Println("1. IPv4 wildcard  2. IPv6 wildcard (may also accept IPv4)\n3. Local IPv4 only  4. Local IPv6 only")
+	s,e:=ask(fmt.Sprintf("Please enter the destination IPv%d: ",family));if e!=nil{return e};dest,e:=parseIP(s,family);if e!=nil{return e}
+	s,e=choose("Please choose a port entry mode:", "Enter manually (comma-separated ports)", "Enter a port range");if e!=nil{return e};mode:=map[string]string{"1":"manual","2":"range"}[s];if mode==""{return errors.New("invalid port mode")}
+	prompt:="Please enter the desired ports (e.g. 443,8443): ";if mode=="range"{prompt="Please enter the port range (e.g. 54,65000): "};s,e=ask(prompt);if e!=nil{return e};ports,e:=parsePorts(s,mode);if e!=nil{return e}
+	s,e=choose("Select the protocol:", "By TCP Protocol", "By UDP Protocol", "By gRPC Protocol");if e!=nil{return e};proto:=map[string]string{"1":"tcp","2":"udp","3":"grpc"}[s];if proto==""{return errors.New("invalid protocol")}
+	options("Select the listening address:", "IPv4 wildcard (default)", "IPv6 wildcard (may also accept IPv4)", "Local IPv4 only", "Local IPv6 only")
 	s,e=ask("Listen address [1]: ");if e!=nil{return e};if s==""{s="1"};bind:=bindings[s];if bind==""{return errors.New("invalid bind address")}
-	fmt.Printf("%d %s ports, %s -> %s (same destination ports)\n",len(ports),proto,bind,dest)
-	if s=="1"||s=="2"{fmt.Println("Warning: listeners may be public. Restrict access with your firewall.")}
-	if proto=="grpc"{fmt.Println("gRPC requires a compatible GOST client; upstream experimental transport.")}
+	fmt.Println(colored(green, "Selected configuration:"));fmt.Printf("Destination IP: %s\nPorts: %d (%d ... %d)\nProtocol: %s\nListen IP: %s\n", dest,len(ports),ports[0],ports[len(ports)-1],proto,bind)
+	if s=="1"||s=="2"{warn("Warning: listeners may be public. Restrict access with your firewall.")}
+	if proto=="grpc"{warn("gRPC requires a compatible GOST client; upstream experimental transport.")}
 	ok,e:=confirm("Apply configuration?");if e!=nil||!ok{return e}
-	if e=checkPorts(ports,proto,bind);e!=nil{return e}
+	info("Checking ports...");if e=checkPorts(ports,proto,bind);e!=nil{return e}
 	if !regular(binary){if e=installLatest(binary,nil);e!=nil{return e}}
 	id:=make([]byte,8);if _,e=rand.Read(id);e!=nil{return e}
 	var names,units []string;success:=false
@@ -337,31 +374,31 @@ func addTunnel(family int)error{
 		if e=write(filepath.Join(conf,n+".json"),string(b)+"\n",0600);e!=nil{return e}
 		if e=write(filepath.Join(unitDir,n+".service"),serviceText(n),0644);e!=nil{return e}
 	}
-	if e=ctl("daemon-reload");e!=nil{return e}
+	info("Starting systemd services...");if e=ctl("daemon-reload");e!=nil{return e}
 	if e=ctl(append([]string{"enable","--now"},units...)...);e!=nil{return e}
 	if e=requireActive(units);e!=nil{return e}
-	success=true;fmt.Println("Tunnel started; enabled at boot.");return nil
+	success=true;info("GOST configuration applied successfully. Enabled at boot.");return nil
 }
 func status()error{
-	fmt.Println("Managed GOST:",version(binary))
+	info("Managed GOST: "+version(binary))
 	for _,u:=range managedUnits(){
 		c,e:=readConfig(filepath.Join(conf,strings.TrimSuffix(u,".service")+".json"))
 		if e!=nil||len(c.Services)==0||len(c.Services[0].Forwarder.Nodes)==0{fmt.Println(u,"configuration unavailable");continue}
-		f:=c.Services[0];state:="inactive";if active(u){state="active"}
+		f:=c.Services[0];state:=colored(red,"inactive");if active(u){state=colored(green,"active")}
 		fmt.Printf("%s: %s; %d %s ports; %s -> %s; last %s\n",u,state,len(c.Services),f.Listener.Type,f.Addr,f.Forwarder.Nodes[0].Addr,c.Services[len(c.Services)-1].Addr)
 	}
 	if regular(legacy){fmt.Println("Legacy GOST:",version(legacy));for _,u:=range legacyUnits(){fmt.Printf("%s: active=%t (legacy)\n",u,active(u))}}
 	return nil
 }
 func updateManager()error{
-	ok,e:=confirm("Download and rebuild manager from AD2L7ER/Gost-ip6?");if e!=nil||!ok{return e}
+	ok,e:=confirm("Update manager from AD2L7ER/Gost-ip6?");if e!=nil||!ok{return e}
 	d,e:=os.MkdirTemp(base,"manager-update-");if e!=nil{return e};defer os.RemoveAll(d)
 	f:=filepath.Join(d,"install.sh");if e=fetch(raw,f,1<<20);e!=nil{return e}
 	if e=run("bash",f,"--install-only");e!=nil{return e}
 	fmt.Println("Manager updated; exit and run gost-ip6 again.");return nil
 }
 func updateVersion()error{
-	fmt.Println("1. Install/update managed GOST to latest stable v3\n2. Upgrade legacy /usr/local/bin/gost (v3 only)")
+	options("Choose GOST version action:", "Install/update latest stable GOST v3", "Upgrade existing legacy GOST v3")
 	s,e:=ask("Choice [1]: ");if e!=nil{return e}
 	switch s{
 	case "", "1":
@@ -376,7 +413,7 @@ func updateVersion()error{
 }
 func schedule(task string)error{
 	name:="gost-ip6-"+task;u:=name+".service";t:=name+".timer"
-	s,e:=ask("1. Enable  2. Disable: ");if e!=nil{return e}
+	s,e:=choose("Choose maintenance action:", "Enable", "Disable");if e!=nil{return e}
 	if s=="2"{
 		if exists(filepath.Join(unitDir,t)){if e=ctl("disable","--now",t);e!=nil{return e}}
 		if e=remove(filepath.Join(unitDir,t));e!=nil{return e};if e=remove(filepath.Join(unitDir,u));e!=nil{return e};return ctl("daemon-reload")
@@ -420,20 +457,36 @@ func uninstall()(bool,error){
 	if e=os.RemoveAll(base);e!=nil{return false,e};if e=ctl("daemon-reload");e!=nil{return false,e}
 	fmt.Println("Manager removed. Legacy GOST and system-wide BBR settings unchanged.");return true,nil
 }
-const menu = `
-GOST IP6 | AD2L7ER
- 1. Gost Tunnel By IP4
- 2. Gost Tunnel By IP6
- 3. Gost Status
- 4. Update Script
- 5. Add New IP
- 6. Install / Update Gost (Latest Stable)
- 7. Auto Restart Gost
- 8. Auto Clear Cache
- 9. Install BBR
-10. Uninstall
-11. Exit
+var menuItems = []string{
+	"Gost Tunnel By IP4",
+	"Gost Tunnel By IP6",
+	"Gost Status",
+	"Update Script",
+	"Add New IP",
+	"Change Gost Version (Latest Stable)",
+	"Auto Restart Gost",
+	"Auto Clear Cache",
+	"Install BBR",
+	"Uninstall",
+	"Exit",
+}
+
+const banner = `
+   ____           _      ___ ____   __
+  / ___| ___  ___| |_   |_ _|  _ \ / /_
+ | |  _ / _ \/ __| __|   | || |_) | '_ \
+ | |_| | (_) \__ \ |_    | ||  __/| (_) |
+  \____|\___/|___/\__|  |___|_|    \___/
 `
+
+func showMenu() {
+	fmt.Println(colored(magenta, banner))
+	fmt.Println(colored(cyan, "AD2L7ER / Gost-ip6"))
+	fmt.Println(colored(magenta, "Gost IP6 | Stable GOST v3"))
+	if regular(binary) { fmt.Println(colored(green, "Installed: "+version(binary))) }
+	fmt.Println()
+	options("Please choose an option:", menuItems...)
+}
 func withLock(fn func()error)error{
 	f,e:=os.OpenFile("/run/lock/gost-ip6.lock",os.O_CREATE|os.O_RDWR,0600);if e!=nil{return e};defer f.Close()
 	if e=syscall.Flock(int(f.Fd()),syscall.LOCK_EX|syscall.LOCK_NB);e!=nil{return errors.New("another GOST manager operation is in progress")}
@@ -441,7 +494,7 @@ func withLock(fn func()error)error{
 	return fn()
 }
 func main(){
-	if len(os.Args)>1&&os.Args[1]=="--help"{fmt.Print(menu);return}
+	if len(os.Args)>1&&os.Args[1]=="--help"{showMenu();return}
 	if os.Geteuid()!=0||!exists("/run/systemd/system"){fmt.Fprintln(os.Stderr,"Run as root on Linux with systemd");os.Exit(1)}
 	syscall.Umask(0077)
 	for _,p:=range []string{base,conf}{if e:=mkdir(p);e!=nil{fmt.Fprintln(os.Stderr,e);os.Exit(1)}}
@@ -451,11 +504,11 @@ func main(){
 	}
 	actions:=map[string]func()error{"1":func()error{return addTunnel(4)},"2":func()error{return addTunnel(6)},"3":status,"4":updateManager,"5":func()error{return addTunnel(0)},"6":updateVersion,"7":func()error{return schedule("restart")},"8":func()error{return schedule("cache")},"9":bbr}
 	for{
-		fmt.Print(menu);s,e:=ask("Your choice: ");if e!=nil||s=="11"{return}
+		showMenu();s,e:=ask("Your choice: ");if e!=nil||s=="11"{return}
 		if s=="10"{
 			done:=false;e=withLock(func()error{var err error;done,err=uninstall();return err})
 			if done{return}
-		}else if fn,ok:=actions[s];ok{e=withLock(fn)}else{fmt.Println("Invalid choice.");continue}
-		if e==errEOF{return};if e!=nil{fmt.Fprintln(os.Stderr,"Error:",e)}
+		}else if fn,ok:=actions[s];ok{e=withLock(fn)}else{warn("Invalid choice.");continue}
+		if e==errEOF{return};if e!=nil{failure(e)}
 	}
 }

@@ -1,0 +1,53 @@
+name: Publish manager release
+on:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+      - .github/workflows/release.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Verify source
+        run: |
+          bash -n install.sh
+          go vet ./...
+          go test ./...
+      - name: Build Linux binaries
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in amd64 arm64 386 riscv64 s390x loong64; do
+            env CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "dist/gost-ip6-linux-$arch" .
+          done
+          for arm in 5 6 7; do
+            env CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM="$arm" go build -trimpath -ldflags="-s -w" -o "dist/gost-ip6-linux-armv$arm" .
+          done
+          dist/gost-ip6-linux-amd64 --help
+          (cd dist && sha256sum gost-ip6-linux-* > checksums.txt)
+      - name: Publish versioned manager release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="manager-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Bump VERSION to publish new binaries."
+            exit 0
+          fi
+          gh release create "$tag" dist/gost-ip6-linux-* dist/checksums.txt \
+            --target "$GITHUB_SHA" --title "GOST IP6 Manager v$version" \
+            --notes "Prebuilt Linux Go manager with SHA-256 checksums. The GOST tunnel executable is fetched from the official upstream stable release." --latest

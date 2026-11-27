@@ -6,7 +6,7 @@ An interactive Linux/systemd tunnel manager written in Go, inspired by [masoudgb
 
 ## Installation
 
-As root on Linux with systemd (Ubuntu/Debian recommended; Go 1.18+, curl and CA certificates required):
+As root on Linux with systemd (Ubuntu/Debian recommended; curl, sha256sum and CA certificates required):
 
     bash <(curl -fsSL https://raw.githubusercontent.com/AD2L7ER/Gost-ip6/main/install.sh)
 
@@ -49,7 +49,7 @@ Option 6, sub-option 2 explicitly upgrades an existing regular GOST v3 executabl
 
 ## Development
 
-The Go manager uses only the standard library. The Bash bootstrap builds the executable locally for the server architecture. On Ubuntu/Debian it installs Go and curl if missing. If the package repository supplies Go older than 1.18, install a supported version from https://go.dev/dl/ first.
+The Go manager uses only the standard library. The Bash bootstrap downloads a precompiled manager for the server architecture from this repository's latest Release and verifies its SHA-256 checksum. It does not install packages or a Go compiler. To build locally instead, install Go 1.18+ and pass --build-from-source to the installer. Manager releases are built by GitHub Actions; bump VERSION when publishing a new manager release. Manager releases and upstream GOST versions are independent.
 
     bash -n install.sh && bash -n Gost.sh
     go vet ./...
