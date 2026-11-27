@@ -26,6 +26,7 @@ import (
 )
 
 const (
+	managerVersion = "1.0.1"
 	base = "/usr/local/lib/gost-ip6"
 	binary = base + "/gost"
 	manager = base + "/manager"
@@ -394,7 +395,7 @@ func updateManager()error{
 	ok,e:=confirm("Update manager from AD2L7ER/Gost-ip6?");if e!=nil||!ok{return e}
 	d,e:=os.MkdirTemp(base,"manager-update-");if e!=nil{return e};defer os.RemoveAll(d)
 	f:=filepath.Join(d,"install.sh");if e=fetch(raw,f,1<<20);e!=nil{return e}
-	if e=run("bash",f,"--install-only");e!=nil{return e}
+	if e=run("bash",f,"--update","--install-only");e!=nil{return e}
 	fmt.Println("Manager updated; exit and run gost-ip6 again.");return nil
 }
 func updateVersion()error{
@@ -463,7 +464,7 @@ var menuItems = []string{
 	"Gost Status",
 	"Update Script",
 	"Add New IP",
-	"Change Gost Version (Latest Stable)",
+	"Change Gost Version",
 	"Auto Restart Gost",
 	"Auto Clear Cache",
 	"Install BBR",
@@ -471,21 +472,17 @@ var menuItems = []string{
 	"Exit",
 }
 
-const banner = `
-   ____           _      ___ ____   __
-  / ___| ___  ___| |_   |_ _|  _ \ / /_
- | |  _ / _ \/ __| __|   | || |_) | '_ \
- | |_| | (_) \__ \ |_    | ||  __/| (_) |
-  \____|\___/|___/\__|  |___|_|    \___/
+const banner = `  ___|              |        _ _|  _ \   /
+ |      _ \    __|  __|        |  |   |  _ \
+ |   | (   | \__ \  |          |  ___/  (   |
+\____|\___/  ____/ \__|      ___|_|    \___/
 `
 
 func showMenu() {
 	fmt.Println(colored(magenta, banner))
 	fmt.Println(colored(cyan, "AD2L7ER / Gost-ip6"))
-	fmt.Println(colored(magenta, "Gost IP6 | Stable GOST v3"))
-	if regular(binary) { fmt.Println(colored(green, "Installed: "+version(binary))) }
-	fmt.Println()
-	options("Please choose an option:", menuItems...)
+	fmt.Println(colored(magenta, "Gost Ip6 Script v"+managerVersion))
+	options("Please Choose Your Options:", menuItems...)
 }
 func withLock(fn func()error)error{
 	f,e:=os.OpenFile("/run/lock/gost-ip6.lock",os.O_CREATE|os.O_RDWR,0600);if e!=nil{return e};defer f.Close()
@@ -494,6 +491,7 @@ func withLock(fn func()error)error{
 	return fn()
 }
 func main(){
+	if len(os.Args)>1&&os.Args[1]=="--version"{fmt.Println("gost-ip6 "+managerVersion);return}
 	if len(os.Args)>1&&os.Args[1]=="--help"{showMenu();return}
 	if os.Geteuid()!=0||!exists("/run/systemd/system"){fmt.Fprintln(os.Stderr,"Run as root on Linux with systemd");os.Exit(1)}
 	syscall.Umask(0077)
