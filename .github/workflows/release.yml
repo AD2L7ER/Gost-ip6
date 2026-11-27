@@ -21,6 +21,10 @@ jobs:
           go-version: stable
       - name: Verify source
         run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $(sed -n 's/^manager_version=//p' install.sh) == "$version" ]]
           bash -n install.sh
           go vet ./...
           go test ./...
@@ -34,6 +38,7 @@ jobs:
           for arm in 5 6 7; do
             env CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM="$arm" go build -trimpath -ldflags="-s -w" -o "dist/gost-ip6-linux-armv$arm" .
           done
+          [[ $(dist/gost-ip6-linux-amd64 --version) == "gost-ip6 $(tr -d '\r\n' < VERSION)" ]]
           dist/gost-ip6-linux-amd64 --help
           (cd dist && sha256sum gost-ip6-linux-* > checksums.txt)
       - name: Publish versioned manager release
